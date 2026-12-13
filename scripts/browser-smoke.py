@@ -158,8 +158,26 @@ with sync_playwright() as p:
                     root=pathlib.Path(d)
                     video=root/'video.mp4'
                     subprocess.run(['ffmpeg','-v','error','-f','lavfi','-i','color=c=blue:s=320x240:d=6','-c:v','libx264','-threads','1','-pix_fmt','yuv420p','-y',str(video)],check=True,timeout=25)
-                    rel=page.request.post(base+'/api/releases',headers=headers,multipart={'title':'CI original','genre':'Rap','rights':'on','video':{'name':'video.mp4','mimeType':'video/mp4','buffer':video.read_bytes()}})
-                    assert rel.ok,rel.text()
+                    page.goto(base,wait_until='domcontentloaded')
+                    page.locator('#app-loader').wait_for(state='hidden',timeout=20000)
+                    page.locator('.v-bottom-nav [data-page="releases"]').click() if name=='mobile' else page.locator('#viewly-desktop-navigation [data-page="releases"]').click()
+                    page.locator('[data-action="upload"]:visible').first.click()
+                    upload=page.locator('#upload-form')
+                    expect(upload).to_be_visible()
+                    upload.locator('[name="title"]').fill('CI original')
+                    upload.locator('[name="video"]').set_input_files(str(video))
+                    expect(upload.locator('#upload-preview video')).to_be_visible()
+                    upload.locator('[name="rights"]').check()
+                    page.evaluate("""() => {window.uploadStages=[];const box=document.querySelector('#upload-progress');new MutationObserver(()=>window.uploadStages.push(box.dataset.stage)).observe(box,{attributes:true,attributeFilter:['data-stage']});}""")
+                    with page.expect_response(lambda r:r.url.endswith('/api/releases') and r.request.method=='POST',timeout=60000) as published:
+                        upload.locator('[type="submit"]').click()
+                    rel=published.value
+                    assert rel.status==201,rel.text()
+                    release=rel.json()['release']
+                    assert page.request.get(base+release['video_url'],headers={'Range':'bytes=0-31'}).status==206
+                    expect(upload).to_have_count(0)
+                    assert 'upload' in page.evaluate('window.uploadStages') and 'processing' in page.evaluate('window.uploadStages')
+                    assert any(x['id']==release['id'] for x in page.request.get(base+'/api/releases').json()['releases'])
                     for kind,size in [('icon','1024x1024'),('background','1600x900')]:
                         subprocess.run(['ffmpeg','-v','error','-f','lavfi','-i','color=c=blue:s='+size,'-frames:v','1','-threads','1','-y',str(root/(kind+'.png'))],check=True,timeout=25)
                     page.goto(base,wait_until='domcontentloaded')
@@ -234,6 +252,8 @@ with sync_playwright() as p:
                     featured=page.request.get(base+'/api/promotions/featured')
                     assert featured.ok,featured.text()
                     assert any(x['title']=='CI campaign '+name and x['sandbox'] for x in featured.json()['items'])
+                    if page.locator('link[href*="v19-polish.css"]').count():
+                        page.locator('.v19-home [data-page="market"]').first.click()
                     expect(page.locator('.v14-sponsored [data-v14-open]').first).to_be_visible(timeout=20000)
                     page.screenshot(path=str(out/f'v14-{name}-featured.png'),animations='disabled')
                     assert not errors,errors
