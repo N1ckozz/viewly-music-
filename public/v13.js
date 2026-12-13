@@ -46,7 +46,7 @@ function hub(){
  const p=current?.personal?.account_id===S.user?.id?current?.personal:null;
  const status=H.error?'Update unavailable':H.busy?'Refreshing…':current?'Live database':'Loading…';
  const stamp=current?new Date(current.generated_at).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'}):'';
- const heading=S.user?'Welcome back, '+esc(S.user.display_name||'creator'):'Music moves here';
+ const heading='Network activity';
  const header='<header class="v13-hero"><div><span class="v13-kicker"><i></i> VIEWLY / CREATOR HUB</span><h1>'+heading+'<em>.</em></h1><p>Discover music, manage campaigns and track real activity in one workspace.</p></div><div class="v13-controls"><span class="v13-status" role="status">'+status+(stamp?' · '+esc(stamp):'')+'</span><div class="v13-range" aria-label="Activity period">'+[7,30].map(n=>'<button type="button" data-v13-period="'+n+'" aria-pressed="'+(H.days===n)+'">'+n+'D</button>').join('')+'</div><button class="v13-refresh" type="button" data-v13-refresh aria-label="Refresh workspace" '+(H.busy?'disabled':'')+'>'+ic('bolt',17)+'</button></div></header>';
  const metrics='<div class="v13-metrics">'+[
  ['Published music',d?fmt(d.published):'—',d?fmt(d.artists)+' publishing artists':'Public catalogue','releases'],
@@ -66,6 +66,7 @@ function hub(){
  box('Rewards & eligibility','Cash payouts remain disabled.',p?'<div class="v13-wallet"><div><span>Recorded rewards</span><b>'+cash(p.recorded_reward_cents)+'</b></div><div><span>Test credits · noncash</span><b>'+cash(p.sandbox_reward_cents)+'</b></div><div><span>Withdrawable</span><b>'+cash(p.withdrawable_cents)+'</b></div></div>'+btn('Open rewards','page','wallet','wallet'):empty('No payout promises','Sign in to access your own ledger.',btn('Sign in','action','login','user')),'v13-wide'))+
  '</div></section>';
 }
+if(typeof window!=='undefined')window.ViewlyWorkspaceHub=hub;
 const originalDiscover=discover;
 discover=function(){return hub()+originalDiscover()};
 async function load(force=false){

@@ -42,6 +42,7 @@ async function load(force=false){
  }catch{if(S.user?.id===uid&&seq===G.seq)G.failed=true;}
  finally{if(seq===G.seq){G.loaded=Date.now();G.busy=false;if(S.user?.id===uid&&['discover','profile'].includes(S.page))render();}}
 }
+if(typeof window!=='undefined')window.ViewlyWelcome=()=>inviteNotice()+(welcomeVisible()?welcome():'');
 const oldDiscover=discover;discover=function(){return inviteNotice()+(welcomeVisible()?welcome():'')+oldDiscover();};
 const oldProfile=profilePage;profilePage=function(){return oldProfile()+inviteNotice()+invitePanel();};
 const oldRender=render;render=function(){void load();oldRender();};

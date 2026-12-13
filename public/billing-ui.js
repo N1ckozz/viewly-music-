@@ -126,14 +126,15 @@ async function activate(plan){
  if(!p||p.id==='free')return;
  const reference=money(p[B.cycle+'_cents']);
  const message='Activate '+p.name+' ('+reference+' / '+B.cycle+') in sandbox?\n\nYou will be charged €0.00. No card is needed. Account entitlements and limits will update immediately.';
- if(!window.confirm(message))return;
+ const voucher=window.prompt('Optional private 100% TEST voucher for '+p.name+'. Enter the code, or leave blank for standard sandbox activation. No money will be charged.','');
+ if(voucher===null||!voucher.trim()&&!window.confirm(message))return;
  B.busy=true;
  try{
-  const result=await api('/billing/sandbox/activate','POST',{plan_id:plan,period:B.cycle});
+  const result=await api('/billing/sandbox/activate','POST',{plan_id:plan,period:B.cycle,voucher:voucher.trim()});
   if(result.charged_cents!==0)throw Error('Unexpected charge record. Contact support.');
   B.catalog=null;B.loadedFor='';
   await load(true);
-  toast(p.name+' activated in test mode. €0.00 charged.');
+  toast(p.name+(result.test_voucher_applied?' · 100% test voucher applied.':' activated in test mode.')+' €0.00 charged.');
  }catch(err){toast(err.message||'Could not change plan.',true)}
  finally{B.busy=false;if(S.page==='plans')render()}
 }
@@ -213,10 +214,12 @@ document.addEventListener('click',async e=>{
  const camp=(S.myCampaigns||[]).find(x=>x.id===id);
  if(!camp)return toast('Campaign no longer found. Refresh your studio.',true);
  const quote=money(camp.budget_cents+camp.fee_cents);
- if(!window.confirm('Start TEST campaign with a quoted total of '+quote+'?\n\nNo money will be charged, and approvals give only non-withdrawable test credits.'))return;
+ const voucher=window.prompt('Optional 100% TEST voucher to activate this campaign. No real funds will be added.','');
+ if(voucher===null)return;
+ if(!voucher.trim()&&!window.confirm('Start TEST campaign with a quoted total of '+quote+'?\n\nNo money will be charged, and approvals give only non-withdrawable test credits.'))return;
  button.disabled=true;
  try{
-  const response=await api('/campaigns/'+encodeURIComponent(id)+'/sandbox-fund','POST',{});
+  const response=await api('/campaigns/'+encodeURIComponent(id)+'/sandbox-fund','POST',{voucher:voucher.trim()});
   if(response.charged_cents!==0)throw Error('Sandbox funding safety check failed.');
   closeOverlay();await refresh(true);
   toast('TEST campaign active. '+quote+' reference price; €0 charged.');

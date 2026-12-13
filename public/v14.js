@@ -88,7 +88,7 @@ async function save(f){
  await api(url(draft.cid,'/settings'),'POST',{headline:f.elements.headline.value,selections:selected(f)});
  const x=await api(url(draft.cid,'/quote'));draft.quote=x.quote;
  const q=x.quote;
- f.querySelector('#v14-final').innerHTML='<div class="v14-invoice"><div><span>Clipper reward pool</span><b>'+m(q.budget_cents)+'</b></div><div><span>Platform fee (before discount)</span><b>'+m(q.base_fee_cents??q.fee_cents)+'</b></div>'+(q.discount_cents?'<div><span>Referral discount</span><b>−'+m(q.discount_cents)+'</b></div>':'')+q.lines.map(p=>'<div><span>'+e(p.label)+(p.hours?' · '+p.hours+'h':'')+'</span><b>'+m(p.price_cents)+'</b></div>').join('')+'<div><span>VIEWLY revenue (quoted)</span><b>'+m(q.platform_revenue_cents)+'</b></div><div class="v14-total"><span>Quoted total</span><b>'+m(q.total_cents)+'</b></div><div><span>Actual charge</span><b>€0.00</b></div></div><p>Real payments are disabled. '+(x.sandbox?'You can confirm a clearly labeled sandbox launch.':'Your campaign is saved privately until checkout is available.')+'</p>'+(x.sandbox?'<label class="v14-check"><input type="checkbox" id="v14-confirm"> I confirm the final quote and understand this is a noncash test.</label><button type="button" class="v10-button v10-primary" data-v14-pay>Confirm test checkout · €0</button>':'')+'<button type="button" class="v10-button v10-outlined" data-v14-save>Save & close</button>';
+ f.querySelector('#v14-final').innerHTML='<div class="v14-invoice"><div><span>Clipper reward pool</span><b>'+m(q.budget_cents)+'</b></div><div><span>Platform fee (before discount)</span><b>'+m(q.base_fee_cents??q.fee_cents)+'</b></div>'+(q.discount_cents?'<div><span>Referral discount</span><b>−'+m(q.discount_cents)+'</b></div>':'')+q.lines.map(p=>'<div><span>'+e(p.label)+(p.hours?' · '+p.hours+'h':'')+'</span><b>'+m(p.price_cents)+'</b></div>').join('')+'<div><span>VIEWLY revenue (quoted)</span><b>'+m(q.platform_revenue_cents)+'</b></div><div class="v14-total"><span>Quoted total</span><b>'+m(q.total_cents)+'</b></div><div><span>Actual charge</span><b>€0.00</b></div></div><p>Real payments are disabled. '+(x.sandbox?'You can confirm a clearly labeled sandbox launch.':'Your campaign is saved privately until checkout is available.')+'</p>'+(x.sandbox?'<label class="v14-check">Private discount code<input type="password" id="v14-voucher" maxlength="128" autocomplete="off" placeholder="Optional test voucher"></label><label class="v14-check"><input type="checkbox" id="v14-confirm"> I confirm the final quote and understand this is a noncash test.</label><button type="button" class="v10-button v10-primary" data-v14-pay>Confirm test checkout · €0</button>':'')+'<button type="button" class="v10-button v10-outlined" data-v14-save>Save & close</button>';
  step(6);state('Final server quote ready. Nothing has been charged.');
 }
 document.addEventListener('click',async ev=>{
@@ -102,12 +102,13 @@ document.addEventListener('click',async ev=>{
  V.saving=true;t.disabled=true;
  try{
  if(t.hasAttribute('data-v14-pay')){
-  if(!f.querySelector('#v14-confirm').checked)throw Error('Confirm the final quote first.');
+  const voucher=f.querySelector('#v14-voucher')?.value.trim()||'';
+  if(!voucher&&!f.querySelector('#v14-confirm').checked)throw Error('Confirm the final quote first.');
   const uid=S.user?.id,ctx=window.ViewlyLaunchFilm?.prepare();
-  let x;try{x=await api(url(draft.cid,'/checkout'),'POST',{confirm:true,quote_hash:draft.quote.quote_hash});if(!x.ok||x.mode!=='sandbox'||x.charged_cents!==0)throw Error('Unexpected checkout state.');}catch(err){window.ViewlyLaunchFilm?.release(ctx);throw err;}
+  let x;try{x=await api(url(draft.cid,'/checkout'),'POST',{confirm:true,quote_hash:draft.quote.quote_hash,voucher});if(!x.ok||x.mode!=='sandbox'||x.charged_cents!==0)throw Error('Unexpected checkout state.');}catch(err){window.ViewlyLaunchFilm?.release(ctx);throw err;}
   const cid=draft.cid;clearUrls();closeOverlay();
   if(S.user?.id!==uid){window.ViewlyLaunchFilm?.release(ctx);return;}
-  toast('TEST campaign launched · €0 charged');
+  toast(x.quote?.test_voucher_applied?'100% test voucher applied · campaign launched · €0':'TEST campaign launched · €0 charged');
   let opened=false;try{opened=!!(x.film&&window.ViewlyLaunchFilm?.open(x.film,ctx));}catch{window.ViewlyLaunchFilm?.release(ctx);}
   if(!opened){window.ViewlyLaunchFilm?.release(ctx);campaignDetail(cid);}
   void refresh(true);V.loaded=0;void loadFeatured(true);
@@ -118,13 +119,14 @@ document.addEventListener('click',async ev=>{
  }catch(err){state(err.message+(draft.cid?' · Draft saved; retry or resume from Artist Studio.':''),true);}
  finally{V.saving=false;t.disabled=false;}
 },true);
-document.addEventListener('input',ev=>{const f=ev.target.closest('#v14-form');if(f)updateEstimate(f);},true);
+document.addEventListener('input',ev=>{const f=ev.target.closest('#v14-form');if(f){updateEstimate(f);if(ev.target.id==='v14-voucher'){const button=f.querySelector('[data-v14-pay]');if(button)button.textContent=ev.target.value.trim()?'Apply code & launch test campaign':'Confirm test checkout · €0';}}},true);
 document.addEventListener('submit',ev=>{if(ev.target.id==='v14-form'){ev.preventDefault();ev.stopImmediatePropagation();}},true);
-async function loadFeatured(force=false){if(V.busy){if(force)V.pending=true;return;}if(!force&&(Date.now()-V.loaded<60000||Date.now()<V.retry))return;V.busy=true;try{const x=await api('/promotions/featured');V.featured=x.items||[];V.loaded=Date.now();V.retry=0;if(['discover','campaigns'].includes(S.page))render();}catch{V.retry=Date.now()+3000;setTimeout(()=>{if(['discover','campaigns'].includes(S.page)&&!document.hidden)void loadFeatured();},3100);}finally{V.busy=false;if(V.pending){V.pending=false;void loadFeatured(true);}}}
+async function loadFeatured(force=false){if(V.busy){if(force)V.pending=true;return;}if(!force&&(Date.now()-V.loaded<60000||Date.now()<V.retry))return;V.busy=true;try{const x=await api('/promotions/featured');V.featured=x.items||[];V.loaded=Date.now();V.retry=0;if(['discover','campaigns','market'].includes(S.page))render();}catch{V.retry=Date.now()+3000;setTimeout(()=>{if(['discover','campaigns','market'].includes(S.page)&&!document.hidden)void loadFeatured();},3100);}finally{V.busy=false;if(V.pending){V.pending=false;void loadFeatured(true);}}}
 function sponsored(items,title){if(!items.length)return '';const unique=[...new Map(items.map(x=>[x.id,x])).values()].slice(0,8);
  return '<section class="v14-sponsored"><div class="v14-section-title"><div><span class="v14-eyebrow">SPONSORED PLACEMENT · SANDBOX</span><h2>'+title+'</h2></div></div><div class="v14-feature-grid">'+unique.map(x=>'<div>'+previewHTML(x.title,x.headline||x.artist_name,x.icon_url,x.background_url,x.cpm_rate_cents,x.remaining_cents,true)+'<div class="v14-promo-bottom"><span>'+e(x.artist_name)+' · until '+e(new Date(x.ends_at).toLocaleDateString())+'</span><button type="button" data-v14-open="'+e(x.id)+'" data-v18-placement="'+e(x.placement)+'">View campaign '+icon('arrow',14)+'</button></div></div>').join('')+'</div></section>';
 }
 const placement=(key,title)=>sponsored(V.featured.filter(x=>x.placement===key),title);
+if(typeof window!=='undefined')window.ViewlySponsoredDiscovery=()=>placement('home','Featured campaigns')+placement('launch','New campaign launches')+placement('creator','Creator opportunities')+placement('recommended','Sponsored recommendations');
 const oldDiscover=discover;discover=function(){return placement('home','Featured campaigns')+oldDiscover()+placement('launch','New campaign launches')+placement('creator','Creator opportunities')+placement('recommended','Sponsored recommendations');};
 const oldCampaigns=campaignsPage;campaignsPage=function(){
  const priority=new Set(V.featured.filter(x=>x.placement==='top').map(x=>x.id));
@@ -135,6 +137,6 @@ const oldCampaigns=campaignsPage;campaignsPage=function(){
 };
 const oldStudio=studioPage;studioPage=function(){const drafts=(S.myCampaigns||[]).filter(x=>x.branding&&['draft','awaiting_payment'].includes(x.status));return (drafts.length?'<section class="v14-resume-list"><h2>Continue campaign setup</h2>'+drafts.map(x=>'<button class="v14-resume" data-v14-resume="'+e(x.id)+'"><span>'+e(x.title)+'</span>Continue '+icon('arrow',14)+'</button>').join('')+'</section>':'')+oldStudio();};
 const oldCard=campaignCard;campaignCard=function(c){const html=oldCard(c.branding?.background_url?{...c,cover_url:c.branding.background_url}:c);return V.featured.some(x=>x.id===c.id&&x.placement==='card')?'<div class="v14-premium-wrap"><span class="v14-premium-tag">SPONSORED · TEST</span>'+html+'</div>':html;};
-const oldRender=render;render=function(){oldRender();if(['discover','campaigns'].includes(S.page))void loadFeatured();};
-setInterval(()=>{if(!document.hidden&&['discover','campaigns'].includes(S.page)&&!document.querySelector('#overlay .modal'))void loadFeatured(true);},60000);
+const oldRender=render;render=function(){oldRender();if(['discover','campaigns','market'].includes(S.page))void loadFeatured();};
+setInterval(()=>{if(!document.hidden&&['discover','campaigns','market'].includes(S.page)&&!document.querySelector('#overlay .modal'))void loadFeatured(true);},60000);
 })();

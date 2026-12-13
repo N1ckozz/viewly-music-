@@ -1,3 +1,4 @@
+import {testVoucher,voucherSummary} from './test-voucher.js';
 /* VIEWLY BILLING V9 — sandbox-only subscription lifecycle.
    A subscription activation is an entitlement test, NEVER proof of payment.
    No bank/cards/PayPal/Stripe API, no Stripe orders, no wallet changes.
@@ -102,6 +103,7 @@ export function createBillingHandler({db,requireUser,fail,json,send,now,id,limit
    limit(req,'sandbox-plan',25,3600000);
    const body=await json(req),plan=PLAN_CATALOG[String(body.plan_id||'')],period=String(body.period||'');
    if(!plan||plan.id==='free'||!CYCLE.has(period))throw fail(422,'Choose a valid paid plan and billing interval.');
+   const voucher=testVoucher(body.voucher,fail);
    const old=getRow(db,user.id);
    if(old?.status==='active'&&old.plan_id===plan.id&&old.period===period&&Date.parse(old.period_end_at)>Date.now())
     return send(res,200,{ok:true,already_active:true,entitlement:currentEntitlement(db,user.id,id,now),charged_cents:0});
@@ -110,9 +112,9 @@ export function createBillingHandler({db,requireUser,fail,json,send,now,id,limit
     db.prepare('INSERT INTO account_subscriptions(user_id,plan_id,period,status,provider,started_at,period_start_at,period_end_at,auto_renew,updated_at,version) VALUES (?,?,?,?,?,?,?,?,?,?,1) ON CONFLICT(user_id) DO UPDATE SET plan_id=excluded.plan_id,period=excluded.period,status=excluded.status,provider=excluded.provider,period_start_at=excluded.period_start_at,period_end_at=excluded.period_end_at,auto_renew=1,updated_at=excluded.updated_at,version=account_subscriptions.version+1')
      .run(user.id,plan.id,period,'active','sandbox',ISO(started),ISO(started),ISO(ends),1,now());
     event(db,{id,userId:user.id,action:'sandbox_activate',planId:plan.id,period,price,now,
-     note:'Test subscription activated. Reference price only. No payment made.'});
+     note:voucher?'100% test voucher applied. No payment made.':'Test subscription activated. Reference price only. No payment made.'});
    });
-   broadcast('subscription');return send(res,201,{ok:true,mode:'sandbox',charged_cents:0,quoted_price_cents:price,
+   broadcast('subscription');return send(res,201,{ok:true,mode:'sandbox',charged_cents:0,quoted_price_cents:price,...voucherSummary(voucher,price),
     receipt:'SANDBOX ONLY — NOT A PAYMENT RECEIPT',entitlement:currentEntitlement(db,user.id,id,now)});
   }
   if(path==='/api/billing/cancel'&&req.method==='POST'){

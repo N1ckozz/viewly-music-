@@ -1,3 +1,4 @@
+import {testVoucher,voucherSummary} from './test-voucher.js';
 import {isPrivateCampaign,publicOnly} from './campaign-privacy.js';
 import {renderSocialFilm} from './film-export.js';
 import {feeBenefit,consumeBenefit} from './growth-core.js';
@@ -169,14 +170,16 @@ export function createPromotionHandler({db,requireCreator,sessionUser,fail,json,
     const q=ready(current,brand);
     if(data.confirm!==true||data.quote_hash!==q.quote_hash)throw fail(409,'Quote changed or was not confirmed. Review final checkout again.');
     const at=now();
-    consumeBenefit(db,q,actor.id,at);
+    const voucher=testVoucher(data.voucher,fail);
+    Object.assign(q,voucherSummary(voucher,q.total_cents));
+    if(!voucher)consumeBenefit(db,q,actor.id,at);
     db.prepare('INSERT INTO promo_orders VALUES(?,?,?,?,0)').run(c.id,actor.id,JSON.stringify(q),at);
     const orderId=id();
     db.prepare('INSERT INTO sandbox_campaign_orders(id,campaign_id,user_id,quoted_amount_cents,charged_cents,created_at) VALUES(?,?,?,?,0,?)').run(orderId,c.id,actor.id,q.total_cents,at);
     const release=db.prepare('SELECT title,genre FROM releases WHERE id=?').get(current.release_id);
     const media=db.prepare('SELECT label,mime,bytes FROM campaign_assets WHERE campaign_id=? AND hidden_at IS NULL ORDER BY id').all(c.id);
     const details=Object.fromEntries(['title','brief','platform','cpm_rate_cents','min_views','max_clip_cents','tracking_days','rules','mandatory_hashtags','sample_caption','prohibited_content','spotify_track_url','rights_confirmed'].map(k=>[k,current[k]]));
-    const snapshot={version:1,invite_only:q.invite_only,mode:'sandbox',payment_status:'test_confirmed',charged_cents:0,receipt_id:orderId,confirmed_at:at,campaign_id:c.id,artist:actor.display_name,release,details,media,branding:campaignBrand(db,c.id),quote:{budget_cents:q.budget_cents,base_fee_cents:q.base_fee_cents??q.fee_cents,discount_cents:q.discount_cents||0,fee_cents:q.fee_cents,promo_cents:q.promo_cents,total_cents:q.total_cents,lines:q.lines,placements:q.placements}};
+    const snapshot={version:1,invite_only:q.invite_only,mode:'sandbox',payment_status:'test_confirmed',charged_cents:0,receipt_id:orderId,confirmed_at:at,campaign_id:c.id,artist:actor.display_name,release,details,media,branding:campaignBrand(db,c.id),quote:{budget_cents:q.budget_cents,base_fee_cents:q.base_fee_cents??q.fee_cents,discount_cents:q.discount_cents||0,fee_cents:q.fee_cents,promo_cents:q.promo_cents,total_cents:q.total_cents,...voucherSummary(voucher,q.total_cents),lines:q.lines,placements:q.placements}};
     db.prepare('INSERT INTO campaign_launch_films VALUES(?,?,?,?)').run(c.id,actor.id,JSON.stringify(snapshot),at);
     for(const x of q.placements)db.prepare('INSERT INTO promo_placements VALUES(?,?,?,?)').run(c.id,x.placement,at,new Date(Date.parse(at)+x.hours*3600000).toISOString());
     db.prepare("UPDATE campaigns SET status='sandbox_active',sandbox_funded_cents=budget_cents,sandbox_spent_cents=0,launched_at=? WHERE id=?").run(at,c.id);
