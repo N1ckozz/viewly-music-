@@ -88,7 +88,7 @@ async function save(f){
  await api(url(draft.cid,'/settings'),'POST',{headline:f.elements.headline.value,selections:selected(f)});
  const x=await api(url(draft.cid,'/quote'));draft.quote=x.quote;
  const q=x.quote;
- f.querySelector('#v14-final').innerHTML='<div class="v14-invoice"><div><span>Clipper reward pool</span><b>'+m(q.budget_cents)+'</b></div><div><span>Platform fee (before discount)</span><b>'+m(q.base_fee_cents??q.fee_cents)+'</b></div>'+(q.discount_cents?'<div><span>Referral discount</span><b>−'+m(q.discount_cents)+'</b></div>':'')+q.lines.map(p=>'<div><span>'+e(p.label)+(p.hours?' · '+p.hours+'h':'')+'</span><b>'+m(p.price_cents)+'</b></div>').join('')+'<div><span>VIEWLY revenue (quoted)</span><b>'+m(q.platform_revenue_cents)+'</b></div><div class="v14-total"><span>Quoted total</span><b>'+m(q.total_cents)+'</b></div><div><span>Actual charge</span><b>€0.00</b></div></div><p>Real payments are disabled. '+(x.sandbox?'You can confirm a clearly labeled sandbox launch.':'Your campaign is saved privately until checkout is available.')+'</p>'+(x.sandbox?'<label class="v14-check"><input type="checkbox" id="v14-confirm"> I confirm the final quote and understand this is a noncash test.</label><button type="button" class="v10-button v10-primary" data-v14-pay>Confirm test checkout · €0</button>':'')+'<button type="button" class="v10-button v10-outlined" data-v14-save>Save & close</button>';
+ f.querySelector('#v14-final').innerHTML='<div class="v14-invoice"><div><span>Clipper reward pool</span><b>'+m(q.budget_cents)+'</b></div><div><span>Platform fee (before discount)</span><b>'+m(q.base_fee_cents??q.fee_cents)+'</b></div>'+(q.discount_cents?'<div><span>Referral discount</span><b>−'+m(q.discount_cents)+'</b></div>':'')+q.lines.map(p=>'<div><span>'+e(p.label)+(p.hours?' · '+p.hours+'h':'')+'</span><b>'+m(p.price_cents)+'</b></div>').join('')+'<div><span>VIEWLY revenue (quoted)</span><b>'+m(q.platform_revenue_cents)+'</b></div><div class="v14-total"><span>Quoted total</span><b>'+m(q.total_cents)+'</b></div><div><span>Actual charge</span><b>€0.00</b></div></div><p>Real payments are disabled. '+(x.sandbox?'You can confirm a clearly labeled sandbox launch.':'Your campaign is saved privately until checkout is available.')+'</p>'+(x.sandbox?'<label class="v14-check">Private discount code<input type="password" id="v14-voucher" maxlength="128" autocomplete="off" placeholder="Optional test voucher"></label><label class="v14-check"><input type="checkbox" id="v14-confirm"> I confirm the final quote and understand this is a noncash test.</label><button type="button" class="v10-button v10-primary" data-v14-pay>Confirm test checkout · €0</button>':'')+'<button type="button" class="v10-button v10-outlined" data-v14-save>Save & close</button>';
  step(6);state('Final server quote ready. Nothing has been charged.');
 }
 document.addEventListener('click',async ev=>{
@@ -102,12 +102,13 @@ document.addEventListener('click',async ev=>{
  V.saving=true;t.disabled=true;
  try{
  if(t.hasAttribute('data-v14-pay')){
-  if(!f.querySelector('#v14-confirm').checked)throw Error('Confirm the final quote first.');
+  const voucher=f.querySelector('#v14-voucher')?.value.trim()||'';
+  if(!voucher&&!f.querySelector('#v14-confirm').checked)throw Error('Confirm the final quote first.');
   const uid=S.user?.id,ctx=window.ViewlyLaunchFilm?.prepare();
-  let x;try{x=await api(url(draft.cid,'/checkout'),'POST',{confirm:true,quote_hash:draft.quote.quote_hash});if(!x.ok||x.mode!=='sandbox'||x.charged_cents!==0)throw Error('Unexpected checkout state.');}catch(err){window.ViewlyLaunchFilm?.release(ctx);throw err;}
+  let x;try{x=await api(url(draft.cid,'/checkout'),'POST',{confirm:true,quote_hash:draft.quote.quote_hash,voucher});if(!x.ok||x.mode!=='sandbox'||x.charged_cents!==0)throw Error('Unexpected checkout state.');}catch(err){window.ViewlyLaunchFilm?.release(ctx);throw err;}
   const cid=draft.cid;clearUrls();closeOverlay();
   if(S.user?.id!==uid){window.ViewlyLaunchFilm?.release(ctx);return;}
-  toast('TEST campaign launched · €0 charged');
+  toast(x.quote?.test_voucher_applied?'100% test voucher applied · campaign launched · €0':'TEST campaign launched · €0 charged');
   let opened=false;try{opened=!!(x.film&&window.ViewlyLaunchFilm?.open(x.film,ctx));}catch{window.ViewlyLaunchFilm?.release(ctx);}
   if(!opened){window.ViewlyLaunchFilm?.release(ctx);campaignDetail(cid);}
   void refresh(true);V.loaded=0;void loadFeatured(true);
