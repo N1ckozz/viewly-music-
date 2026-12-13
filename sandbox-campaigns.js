@@ -1,3 +1,4 @@
+import {testVoucher,voucherSummary} from './test-voucher.js';
 /* Viewly campaign sandbox — test full campaign/reward lifecycle with €0 actual payments.
    All test funds/rewards are SEPARATE from Stripe orders, wallet_ledger and paid_cents.
  */
@@ -42,7 +43,7 @@ export function createCampaignSandboxHandler({db,requireUser,fail,json,send,limi
   const valid=db.prepare("SELECT 1 FROM releases r JOIN users u ON u.id=r.owner_id WHERE r.id=? AND r.visibility='public' AND u.status='active'").get(camp.release_id);
   if(!valid)throw fail(409,'Campaign release must be publicly available.');
   limit(req,'sandbox-campaign-fund',20,3600000);
-  await json(req);
+  const body=await json(req);const voucher=testVoucher(body.voucher,fail);
   const order={id:id(),campaign_id:camp.id,quoted_amount_cents:camp.budget_cents+camp.fee_cents,charged_cents:0,created_at:now()};
   transaction(db,()=>{
    db.prepare('INSERT INTO sandbox_campaign_orders(id,campaign_id,user_id,quoted_amount_cents,charged_cents,created_at) VALUES (?,?,?,?,0,?)')
@@ -51,7 +52,7 @@ export function createCampaignSandboxHandler({db,requireUser,fail,json,send,limi
     .run(camp.id);
   });
   broadcast('sandbox-campaign');
-  return send(res,201,{ok:true,mode:'sandbox',order,charged_cents:0,quoted_amount_cents:order.quoted_amount_cents,
+  return send(res,201,{ok:true,mode:'sandbox',order,charged_cents:0,quoted_amount_cents:order.quoted_amount_cents,...voucherSummary(voucher,order.quoted_amount_cents),
    campaign_status:'sandbox_active',notice:'Test campaign funded on paper. No actual funds received, paid, or available for withdrawal.'});
  };
 }
