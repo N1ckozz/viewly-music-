@@ -18,6 +18,13 @@ with sync_playwright() as p:
             expect(page.locator('.v-app-shell > .v-workspace')).to_be_visible()
             page.locator('#app-loader').wait_for(state='hidden',timeout=15000)
             assert page.request.get(base+'/api/health').ok
+            if page.locator('link[href*="v19-polish.css"]').count():
+                icon=page.locator('link[rel="icon"]')
+                expect(icon).to_have_count(1)
+                assert page.request.get(base+icon.get_attribute('href')).ok
+                assert page.locator('.v19-unified').count()==1
+                assert page.locator('.v19-unified .v13-hub').count()==1
+                assert page.locator('.v19-unified .e18-home').count()==1
             if page.locator('link[href*="v18-interaction.css"]').count():
                 button=page.locator('.v-topbar button:visible').first
                 assert button.evaluate("e=>getComputedStyle(e).webkitTapHighlightColor")=='rgba(0, 0, 0, 0)'
