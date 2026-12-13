@@ -66,7 +66,7 @@ function hub(){
  box('Rewards & eligibility','Cash payouts remain disabled.',p?'<div class="v13-wallet"><div><span>Recorded rewards</span><b>'+cash(p.recorded_reward_cents)+'</b></div><div><span>Test credits · noncash</span><b>'+cash(p.sandbox_reward_cents)+'</b></div><div><span>Withdrawable</span><b>'+cash(p.withdrawable_cents)+'</b></div></div>'+btn('Open rewards','page','wallet','wallet'):empty('No payout promises','Sign in to access your own ledger.',btn('Sign in','action','login','user')),'v13-wide'))+
  '</div></section>';
 }
-window.ViewlyWorkspaceHub=hub;
+if(typeof window!=='undefined')window.ViewlyWorkspaceHub=hub;
 const originalDiscover=discover;
 discover=function(){return hub()+originalDiscover()};
 async function load(force=false){
