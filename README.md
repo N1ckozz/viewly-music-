@@ -116,3 +116,7 @@ Adds account-scoped setup checklist, joined campaigns, submission history, recor
 ## V19.1 — Compact workspace & private test voucher
 
 Single aligned Home workspace with compact account panels, music shortcuts and live database summary. Marketplace retains featured campaigns, sponsored placements, music discovery and community rankings. Browser tab uses the VIEWLY V-dot SVG favicon. A private optional 100% sandbox voucher is checked server-side against `VIEWLY_TEST_VOUCHER_SHA256`; never put the code in source or client storage. It applies to campaign launches (including promotion add-ons), legacy test campaign funding and sandbox subscription activation. Reference prices remain visible, charge and amount due are zero, and launch film receipts distinguish test discounts. It does not activate real payments, generate cash, bypass asset checks, capacity, account ownership or privacy controls. Ordinary sandbox activation remains available. Remove the environment hash to revoke the voucher.
+
+### Publishing reliability
+
+Release uploads now show actual browser transfer bytes and percentage, followed by server validation. Publication is confirmed only on HTTP 201 with a stored release ID and media URL. Video limit 69 MiB, cover 10 MiB, multipart body 80 MiB. Failed validation removes uncommitted media. Browser tests publish through the real form and verify a stored media range response and catalogue entry. No fabricated processing percentage; external TikTok publishing is not enabled by this feature.
