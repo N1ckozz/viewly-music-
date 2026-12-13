@@ -126,7 +126,7 @@ function sponsored(items,title){if(!items.length)return '';const unique=[...new 
  return '<section class="v14-sponsored"><div class="v14-section-title"><div><span class="v14-eyebrow">SPONSORED PLACEMENT · SANDBOX</span><h2>'+title+'</h2></div></div><div class="v14-feature-grid">'+unique.map(x=>'<div>'+previewHTML(x.title,x.headline||x.artist_name,x.icon_url,x.background_url,x.cpm_rate_cents,x.remaining_cents,true)+'<div class="v14-promo-bottom"><span>'+e(x.artist_name)+' · until '+e(new Date(x.ends_at).toLocaleDateString())+'</span><button type="button" data-v14-open="'+e(x.id)+'" data-v18-placement="'+e(x.placement)+'">View campaign '+icon('arrow',14)+'</button></div></div>').join('')+'</div></section>';
 }
 const placement=(key,title)=>sponsored(V.featured.filter(x=>x.placement===key),title);
-window.ViewlySponsoredDiscovery=()=>placement('home','Featured campaigns')+placement('launch','New campaign launches')+placement('creator','Creator opportunities')+placement('recommended','Sponsored recommendations');
+if(typeof window!=='undefined')window.ViewlySponsoredDiscovery=()=>placement('home','Featured campaigns')+placement('launch','New campaign launches')+placement('creator','Creator opportunities')+placement('recommended','Sponsored recommendations');
 const oldDiscover=discover;discover=function(){return placement('home','Featured campaigns')+oldDiscover()+placement('launch','New campaign launches')+placement('creator','Creator opportunities')+placement('recommended','Sponsored recommendations');};
 const oldCampaigns=campaignsPage;campaignsPage=function(){
  const priority=new Set(V.featured.filter(x=>x.placement==='top').map(x=>x.id));
