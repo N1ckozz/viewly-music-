@@ -48,7 +48,7 @@ test('V14 real API: private draft, mandatory images, final quote, atomic sandbox
  const dir=mkdtempSync(join(tmpdir(),'v14-api-'));mkdirSync(join(dir,'data'));mkdirSync(join(dir,'uploads'));
  const probe=net.createServer();await new Promise(resolve=>probe.listen(0,'127.0.0.1',resolve));const port=probe.address().port;await new Promise(resolve=>probe.close(resolve));
  const base='http://127.0.0.1:'+port;
- const child=spawn(process.execPath,['server.js'],{env:{...process.env,PORT:String(port),APP_URL:base,VIEWLY_DATA_DIR:join(dir,'data'),VIEWLY_UPLOAD_DIR:join(dir,'uploads'),VIEWLY_BILLING_MODE:'sandbox',VIEWLY_BILLING_SANDBOX_ALLOWED:'true',VIEWLY_V14_REQUIRED:'true'},stdio:['ignore','ignore','pipe']});
+ const child=spawn(process.execPath,['server.js'],{env:{...process.env,PORT:String(port),APP_URL:base,VIEWLY_DATA_DIR:join(dir,'data'),VIEWLY_UPLOAD_DIR:join(dir,'uploads'),VIEWLY_BILLING_MODE:'sandbox',VIEWLY_BILLING_SANDBOX_ALLOWED:'true',VIEWLY_V14_REQUIRED:'true',VIEWLY_TEST_VOUCHER_SHA256:createHash('sha256').update('fixture-only-code').digest('hex')},stdio:['ignore','ignore','pipe']});
  let logs='';child.stderr.on('data',b=>{logs=(logs+b).slice(-4000)});
  const request=async(p,method='GET',body,token)=>{
   const headers={'x-viewly-request':'1'};if(token)headers.cookie='viewly_session='+token;
@@ -85,7 +85,9 @@ test('V14 real API: private draft, mandatory images, final quote, atomic sandbox
   assert.deepEqual((await request('/promotions/featured')).body.items,[]);
   assert.equal((await request(p+'/checkout','POST',{confirm:true,quote_hash:'fake'},'artist-test')).status,409);
   assert.equal((await request(p+'/film','GET',undefined,'artist-test')).status,404);
-  const checkout=await request(p+'/checkout','POST',{confirm:true,quote_hash:quote.quote_hash},'artist-test');assert.equal(checkout.status,201,JSON.stringify(checkout.body));assert.equal(checkout.body.charged_cents,0);
+  assert.equal((await request(p+'/checkout','POST',{confirm:true,quote_hash:quote.quote_hash,voucher:'wrong'},'artist-test')).status,422);
+  assert.equal((await request(p+'/film','GET',undefined,'artist-test')).status,404);
+  const checkout=await request(p+'/checkout','POST',{confirm:true,quote_hash:quote.quote_hash,voucher:'fixture-only-code'},'artist-test');assert.equal(checkout.status,201,JSON.stringify(checkout.body));assert.equal(checkout.body.charged_cents,0);assert.equal(checkout.body.quote.test_voucher_discount_cents,15499);assert.equal(checkout.body.quote.amount_due_cents,0);assert.equal(checkout.body.film.quote.test_voucher_applied,true);
   const film=checkout.body.film;assert.equal(film.payment_status,'test_confirmed');assert.equal(film.charged_cents,0);assert.equal(film.quote.total_cents,15499);assert.equal(film.details.title,body.title);assert.equal(film.details.brief,body.brief);assert.equal(film.quote.lines[0].id,'growth');
   assert.deepEqual((await request(p+'/film','GET',undefined,'artist-test')).body.film,film);
   assert.equal((await request(p+'/social-video','POST',{},'other-test')).status,404);
@@ -93,6 +95,8 @@ test('V14 real API: private draft, mandatory images, final quote, atomic sandbox
   const retry=await request(p+'/checkout','POST',{confirm:true,quote_hash:quote.quote_hash},'artist-test');assert.equal(retry.status,200);assert.deepEqual(retry.body.film,film);
   const visible=(await request('/promotions/featured')).body.items;assert.equal(visible.length,3);assert.ok(visible.every(x=>x.id===cid&&x.sandbox&&x.remaining_cents===10000));
   assert.equal((await request(p+'/image/icon')).status,200);
+  const badPlan=await request('/billing/sandbox/activate','POST',{plan_id:'pro',period:'monthly',voucher:'wrong'},'artist-test');assert.equal(badPlan.status,422);
+  const plan=await request('/billing/sandbox/activate','POST',{plan_id:'pro',period:'monthly',voucher:'fixture-only-code'},'artist-test');assert.equal(plan.status,201);assert.equal(plan.body.test_voucher_discount_cents,1999);assert.equal(plan.body.charged_cents,0);assert.equal(plan.body.entitlement.plan_id,'pro');
   const check=new DatabaseSync(join(dir,'data','viewly.sqlite'));assert.equal(check.prepare('SELECT paid_cents FROM campaigns WHERE id=?').get(cid).paid_cents,0);assert.equal(check.prepare('SELECT count(*) AS n FROM wallet_ledger').get().n,0);assert.equal(check.prepare('SELECT count(*) AS n FROM promo_orders').get().n,1);check.close();
  }finally{child.kill();await new Promise(resolve=>{if(child.exitCode!==null||child.signalCode!==null)resolve();else child.once('exit',resolve)});rmSync(dir,{recursive:true,force:true});}
 });
