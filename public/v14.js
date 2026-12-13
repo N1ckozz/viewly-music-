@@ -119,7 +119,7 @@ document.addEventListener('click',async ev=>{
  }catch(err){state(err.message+(draft.cid?' · Draft saved; retry or resume from Artist Studio.':''),true);}
  finally{V.saving=false;t.disabled=false;}
 },true);
-document.addEventListener('input',ev=>{const f=ev.target.closest('#v14-form');if(f)updateEstimate(f);},true);
+document.addEventListener('input',ev=>{const f=ev.target.closest('#v14-form');if(f){updateEstimate(f);if(ev.target.id==='v14-voucher'){const button=f.querySelector('[data-v14-pay]');if(button)button.textContent=ev.target.value.trim()?'Apply code & launch test campaign':'Confirm test checkout · €0';}}},true);
 document.addEventListener('submit',ev=>{if(ev.target.id==='v14-form'){ev.preventDefault();ev.stopImmediatePropagation();}},true);
 async function loadFeatured(force=false){if(V.busy){if(force)V.pending=true;return;}if(!force&&(Date.now()-V.loaded<60000||Date.now()<V.retry))return;V.busy=true;try{const x=await api('/promotions/featured');V.featured=x.items||[];V.loaded=Date.now();V.retry=0;if(['discover','campaigns','market'].includes(S.page))render();}catch{V.retry=Date.now()+3000;setTimeout(()=>{if(['discover','campaigns','market'].includes(S.page)&&!document.hidden)void loadFeatured();},3100);}finally{V.busy=false;if(V.pending){V.pending=false;void loadFeatured(true);}}}
 function sponsored(items,title){if(!items.length)return '';const unique=[...new Map(items.map(x=>[x.id,x])).values()].slice(0,8);
