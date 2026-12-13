@@ -263,7 +263,7 @@ async function verifyUploadedVideo(name){
   return duration;
  }catch(e){if(e.status)throw e;throw fail(422,'The uploaded media is not a valid playable video.');}
 }
-function makeThumbnail(videoName){return new Promise(resolve=>{const out=crypto.randomBytes(20).toString('hex')+'.jpg';const cmd=spawn('ffmpeg',['-nostdin','-hide_banner','-loglevel','error','-ss','00:00:01','-i',path.join(UPLOADS,videoName),'-frames:v','1','-vf','scale=960:-2','-y',path.join(UPLOADS,out)]);const timeout=setTimeout(()=>cmd.kill('SIGKILL'),12000);cmd.on('error',()=>{clearTimeout(timeout);resolve(null)});cmd.on('close',async code=>{clearTimeout(timeout);if(code===0&&fs.existsSync(path.join(UPLOADS,out)))resolve(out);else resolve(null);});});}
+function makeThumbnail(videoName){return new Promise(resolve=>{const out=crypto.randomBytes(20).toString('hex')+'.jpg';const cmd=spawn('ffmpeg',['-nostdin','-hide_banner','-loglevel','error','-ss','00:00:01','-i',path.join(UPLOADS,videoName),'-frames:v','1','-vf','scale=960:-2','-y',path.join(UPLOADS,out)]);const timeout=setTimeout(()=>cmd.kill('SIGKILL'),12000);cmd.on('error',()=>{clearTimeout(timeout);resolve(null)});cmd.on('close',async code=>{clearTimeout(timeout);if(code===0&&fs.existsSync(path.join(UPLOADS,out)))resolve(out);else{await fsp.unlink(path.join(UPLOADS,out)).catch(()=>{});resolve(null);}});});}
 async function generateClip(videoName,start,end,format='vertical'){
  return new Promise((resolve,reject)=>{
   const output=crypto.randomBytes(20).toString('hex')+'.mp4';
@@ -486,11 +486,33 @@ if(pathname==='/api/security/sessions'&&req.method==='GET'){
  if(pathname==='/api/profile'&&req.method==='PATCH'){const u=requireUser(req);const b=await json(req);db.prepare('UPDATE users SET display_name=?,bio=? WHERE id=?').run(clean(b.display_name,80)||u.display_name,clean(b.bio,500),u.id);return send(res,200,{user:statements.getUser.get(u.id)});}
  if(pathname==='/api/releases'&&req.method==='GET'){const q=clean(url.searchParams.get('q')||'',120);const genre=clean(url.searchParams.get('genre')||'',40);const rows=db.prepare(`SELECT r.id,r.owner_id,r.title,r.description,r.genre,r.file_name,r.cover_name,r.created_at,u.display_name AS artist_name,u.username AS artist_username,(SELECT count(*) FROM release_views v WHERE v.release_id=r.id) AS plays,(SELECT count(*) FROM release_likes l WHERE l.release_id=r.id) AS likes,(SELECT count(*) FROM release_comments c WHERE c.release_id=r.id) AS comments FROM releases r JOIN users u ON u.id=r.owner_id WHERE r.visibility='public' AND u.status='active' AND (?='' OR r.title LIKE '%'||?||'%' OR u.display_name LIKE '%'||?||'%') AND (?='' OR r.genre=?) ORDER BY r.created_at DESC LIMIT 80`).all(q,q,q,genre,genre);const u=sessionUser(req);return send(res,200,{releases:rows.map(r=>publicRelease(r,u))});}
  if(pathname==='/api/releases'&&req.method==='POST'){
-  limit(req,'upload',12,3600000);
-  if(uploadsInProgress>=MAX_CONCURRENT_UPLOADS)throw fail(503,'An upload is already being processed. Retry shortly.');
+  const u=requireCreator(req);limit(req,'upload',12,3600000);
+  assertQuota(db,u.id,'releases',fail,id,now);
+  const bytes=Number(req.headers['content-length']||0);
+  if(bytes>MAX_UPLOAD)throw fail(413,'Total upload must be under 80 MiB.');
+  if(uploadsInProgress>=MAX_CONCURRENT_UPLOADS)throw fail(503,'Another upload is being processed. Try again shortly.');
   uploadsInProgress++;
-  try{const u=requireCreator(req);assertQuota(db,u.id,'releases',fail,id,now);const parts=multipart(await readBody(req,MAX_UPLOAD),req.headers['content-type']||'');const get=n=>parts.find(x=>x.name===n);const title=clean(get('title')?.content.toString(),90),desc=clean(get('description')?.content.toString(),900),genre=clean(get('genre')?.content.toString(),30)||'Rap';if(!title||title.length<2)throw fail(422,'Release title is required.');if(!['Trap','Rap','Drill','Hip-Hop','Freestyle','Other'].includes(genre))throw fail(422,'Choose a supported genre.');if(get('rights')?.content?.toString('utf8')!=='on')throw fail(422,'You must confirm that you hold the rights and have permission for public publishing and clipping.');const vid=await saveMedia(get('video'),true);try{await verifyUploadedVideo(vid);}catch(e){await fsp.unlink(path.join(UPLOADS,vid)).catch(()=>{});throw e;}let cover;if(get('cover')?.content.length)cover=await sanitizeCover(get('cover'));else cover=await makeThumbnail(vid);const rid=id();db.prepare('INSERT INTO releases(id,owner_id,title,description,genre,file_name,cover_name,created_at) VALUES (?,?,?,?,?,?,?,?)').run(rid,u.id,title,desc,genre,vid,cover,now());broadcast('release');return send(res,201,{release:getRelease(rid,u)});
-  }finally{uploadsInProgress--;}
+  let vid=null,cover=null,committed=false;
+  try{
+   const parts=multipart(await readBody(req,MAX_UPLOAD),req.headers['content-type']||'');
+   const get=n=>parts.find(x=>x.name===n);
+   const title=clean(get('title')?.content.toString(),90),desc=clean(get('description')?.content.toString(),900),genre=clean(get('genre')?.content.toString(),30)||'Rap';
+   if(!title||title.length<2)throw fail(422,'Release title is required.');
+   if(!['Trap','Rap','Drill','Hip-Hop','Freestyle','Other'].includes(genre))throw fail(422,'Choose a supported genre.');
+   if(get('rights')?.content?.toString('utf8')!=='on')throw fail(422,'Confirm the rights and permissions for public publishing and clipping.');
+   const video=get('video'),image=get('cover');
+   if(video?.content.length>69*1024*1024)throw fail(413,'Video must be at most 69 MiB.');
+   if(image?.content.length>10*1024*1024)throw fail(413,'Cover must be at most 10 MiB.');
+   vid=await saveMedia(video,true);
+   await verifyUploadedVideo(vid);
+   if(image?.content.length)cover=await sanitizeCover(image);else cover=await makeThumbnail(vid);
+   const rid=id();
+   db.prepare('INSERT INTO releases(id,owner_id,title,description,genre,file_name,cover_name,created_at) VALUES (?,?,?,?,?,?,?,?)').run(rid,u.id,title,desc,genre,vid,cover,now());
+   committed=true;broadcast('release');return send(res,201,{release:getRelease(rid,u)});
+  }finally{
+   if(!committed){for(const name of [vid,cover])if(name)await fsp.unlink(path.join(UPLOADS,name)).catch(()=>{});}
+   uploadsInProgress--;
+  }
  }
  const releaseMatch=pathname.match(/^\/api\/releases\/([a-f0-9-]{36})(?:\/(\w+))?$/);
  if(releaseMatch){const rid=releaseMatch[1],action=releaseMatch[2],u=sessionUser(req);const r=getRelease(rid,u);if(!r)throw fail(404,'Release not found.');if(!action&&req.method==='GET')return send(res,200,{release:r});
@@ -579,5 +601,5 @@ if(pathname==='/api/security/sessions'&&req.method==='GET'){
  throw fail(404,'Route not found.');
 }
 const server=http.createServer(async(req,res)=>{try{await handle(req,res)}catch(err){const status=Number(err.status)||500;if(status>=500)console.error(err);if(!res.headersSent)error(res,status,status===500?'Internal server error.':err.message);else res.end();}});
-server.requestTimeout=120000;server.headersTimeout=15000;server.keepAliveTimeout=5000;server.maxHeadersCount=80;server.maxRequestsPerSocket=500;
+server.requestTimeout=600000;server.headersTimeout=15000;server.keepAliveTimeout=5000;server.maxHeadersCount=80;server.maxRequestsPerSocket=500;
 server.listen(PORT,'0.0.0.0',()=>console.log(`VIEWLY running at ${APP_URL} (port ${PORT})`));
